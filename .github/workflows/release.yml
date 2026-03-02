@@ -1,0 +1,128 @@
+name: Release Build
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  release:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: 'macos-latest' # for Arm based macs (M1 and above).
+            args: '--target aarch64-apple-darwin'
+            target: 'aarch64-apple-darwin'
+            arch: 'aarch64'
+            os: 'macos'
+          - platform: 'macos-latest' # for Intel based macs.
+            args: '--target x86_64-apple-darwin'
+            target: 'x86_64-apple-darwin'
+            arch: 'x64'
+            os: 'macos'
+          - platform: 'ubuntu-22.04' # for Tauri v1 you could use ubuntu-20.04.
+            args: ''
+            target: 'x86_64-unknown-linux-gnu'
+            arch: 'x64'
+            os: 'linux'
+          - platform: 'windows-latest'
+            args: ''
+            target: 'x86_64-pc-windows-msvc'
+            arch: 'x64'
+            os: 'windows'
+
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies (ubuntu only)
+        if: matrix.platform == 'ubuntu-22.04' # This must match the platform value defined above.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.0-dev libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Rust setup
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Sync node version and setup cache
+        uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+          cache: 'npm' # Set this to npm, yarn or pnpm.
+
+      - name: Install frontend dependencies
+        # If you don't have `beforeBuildCommand` configured you may want to build your frontend here too.
+        run: npm install # Change this to npm, yarn or pnpm.
+
+      - name: Build the app
+        uses: tauri-apps/tauri-action@v0
+
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }} # This only works if your workflow triggers on new tags.
+          releaseName: 'ImgDPIChanger ${{ github.ref_name }}' # tauri-action replaces \_\_VERSION\_\_ with the app version.
+          releaseBody: 'See the assets to download and install this version.'
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
+
+      - name: Rename artifacts with i18n style
+        shell: bash
+        run: |
+          # Create releases directory
+          mkdir -p releases/${{ github.ref_name }}
+          
+          # Find and rename artifacts
+          if [ "${{ matrix.os }}" = "windows" ]; then
+            # Windows artifacts
+            if [ -f "src-tauri/target/release/bundle/msi/ImgDPIChanger_*.msi" ]; then
+              cp src-tauri/target/release/bundle/msi/ImgDPIChanger_*.msi "releases/${{ github.ref_name }}/ImgDPIChanger-${{ github.ref_name }}-windows-${{ matrix.arch }}.msi"
+            fi
+            if [ -f "src-tauri/target/release/bundle/nsis/ImgDPIChanger_*-setup.exe" ]; then
+              cp src-tauri/target/release/bundle/nsis/ImgDPIChanger_*-setup.exe "releases/${{ github.ref_name }}/ImgDPIChanger-${{ github.ref_name }}-windows-${{ matrix.arch }}-setup.exe"
+            fi
+            if [ -f "src-tauri/target/release/tauri-app.exe" ]; then
+              cp src-tauri/target/release/tauri-app.exe "releases/${{ github.ref_name }}/ImgDPIChanger-${{ github.ref_name }}-windows-${{ matrix.arch }}-portable.exe"
+            fi
+          elif [ "${{ matrix.os }}" = "macos" ]; then
+            # macOS artifacts
+            if [ -f "src-tauri/target/${{ matrix.target }}/release/bundle/dmg/ImgDPIChanger_*.dmg" ]; then
+              cp src-tauri/target/${{ matrix.target }}/release/bundle/dmg/ImgDPIChanger_*.dmg "releases/${{ github.ref_name }}/ImgDPIChanger-${{ github.ref_name }}-macos-${{ matrix.arch }}.dmg"
+            fi
+            if [ -f "src-tauri/target/${{ matrix.target }}/release/bundle/macos/ImgDPIChanger.app.tar.gz" ]; then
+              cp src-tauri/target/${{ matrix.target }}/release/bundle/macos/ImgDPIChanger.app.tar.gz "releases/${{ github.ref_name }}/ImgDPIChanger-${{ github.ref_name }}-macos-${{ matrix.arch }}.app.tar.gz"
+            fi
+          elif [ "${{ matrix.os }}" = "linux" ]; then
+            # Linux artifacts
+            if [ -f "src-tauri/target/release/bundle/deb/imgdpichanger_*_amd64.deb" ]; then
+              cp src-tauri/target/release/bundle/deb/imgdpichanger_*_amd64.deb "releases/${{ github.ref_name }}/ImgDPIChanger-${{ github.ref_name }}-linux-${{ matrix.arch }}.deb"
+            fi
+            if [ -f "src-tauri/target/release/bundle/rpm/imgdpichanger-*.x86_64.rpm" ]; then
+              cp src-tauri/target/release/bundle/rpm/imgdpichanger-*.x86_64.rpm "releases/${{ github.ref_name }}/ImgDPIChanger-${{ github.ref_name }}-linux-${{ matrix.arch }}.rpm"
+            fi
+            if [ -f "src-tauri/target/release/bundle/appimage/imgdpichanger_*_amd64.AppImage" ]; then
+              cp src-tauri/target/release/bundle/appimage/imgdpichanger_*_amd64.AppImage "releases/${{ github.ref_name }}/ImgDPIChanger-${{ github.ref_name }}-linux-${{ matrix.arch }}.AppImage"
+            fi
+            if [ -f "src-tauri/target/release/tauri-app" ]; then
+              cp src-tauri/target/release/tauri-app "releases/${{ github.ref_name }}/ImgDPIChanger-${{ github.ref_name }}-linux-${{ matrix.arch }}-portable"
+            fi
+          fi
+
+      - name: Upload renamed artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.os }}-${{ matrix.arch }}
+          path: releases/${{ github.ref_name }}/*
