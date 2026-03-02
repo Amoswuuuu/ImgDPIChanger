@@ -57,3 +57,9 @@ Thumbs.db
 
 # Process logs
 process_log.csv
+
+# Internal preparation documents (不推送到 GitHub)
+开源准备完成.md
+准备完成-可以推送.md
+PUSH_TO_GITHUB.md
+push-to-github.ps1
