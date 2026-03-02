@@ -12,7 +12,7 @@
 
 [English](README.md) | [简体中文](README_zh-CN.md)
 
-<img src="docs/screenshot.png" alt="ImgDPIChanger Screenshot" width="800">
+<img src="public/screenshot.png" alt="ImgDPIChanger Screenshot" width="800">
 
 </div>
 
